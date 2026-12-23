@@ -1,0 +1,8 @@
+.vs/
+**/bin/
+**/obj/
+*.user
+*.suo
+*.DotSettings.user
+TestResults/
+dist
