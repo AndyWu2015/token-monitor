@@ -58,6 +58,52 @@
                       FontSize="13"
                       Margin="0,6,0,0"
                       DisplayMemberPath="Label" />
+
+            <Grid Margin="0,17,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="金额单位"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="#263650" />
+                    <TextBox x:Name="AmountUnitBox"
+                             Height="32"
+                             Padding="8,4"
+                             FontSize="13"
+                             Margin="0,6,0,0"
+                             VerticalContentAlignment="Center" />
+                    <TextBlock Text="原样追加在今日消耗和余额后面，&#10;例如：元。留空不显示。"
+                               TextWrapping="Wrap"
+                               Foreground="#6B7C93"
+                               FontSize="11"
+                               LineHeight="17"
+                               Margin="0,5,0,0" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="消耗补偿"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="#263650" />
+                    <TextBox x:Name="ConsumptionCompensationBox"
+                             Height="32"
+                             Padding="8,4"
+                             FontSize="13"
+                             Margin="0,6,0,0"
+                             VerticalContentAlignment="Center" />
+                    <TextBlock Text="默认 0.00，最多两位小数；&#10;保存后与今日消耗相加显示。"
+                               TextWrapping="Wrap"
+                               Foreground="#6B7C93"
+                               FontSize="11"
+                               LineHeight="17"
+                               Margin="0,5,0,0" />
+                </StackPanel>
+            </Grid>
         </StackPanel>
 
         <StackPanel Grid.Row="3"

@@ -10,6 +10,13 @@ namespace TokenMonitor.Core.Services
         {
             get
             {
+                // 开发测试可以用进程级环境变量把数据重定向到临时目录，避免接触真实账户数据。
+                string overrideDirectory = Environment.GetEnvironmentVariable("TOKENMONITOR_DATA_DIR");
+                if (!string.IsNullOrWhiteSpace(overrideDirectory))
+                {
+                    return Path.GetFullPath(overrideDirectory);
+                }
+
                 return Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "DeepSeekTokenMonitor");

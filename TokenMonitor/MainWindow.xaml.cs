@@ -21,6 +21,9 @@ namespace TokenMonitor
     {
         private const int MinIntervalSeconds = 15;
         private const int MaxIntervalSeconds = 3600;
+        private const decimal MaxCompensationMagnitude = 1000000000m;
+        private const string MissingKeyMessage = "未配置 API Key，请右键托盘图标选择“设置”。";
+        private const string CostHint = "按各次轮询中的账户余额下降金额累计估算，并非官方账单。";
         private static readonly TimeSpan BeijingOffset = TimeSpan.FromHours(8);
 
         private readonly CredentialStore _credentials;
@@ -75,6 +78,20 @@ namespace TokenMonitor
             settings.PollIntervalSeconds = Math.Max(
                 MinIntervalSeconds,
                 Math.Min(MaxIntervalSeconds, settings.PollIntervalSeconds));
+            settings.AmountUnit = settings.AmountUnit ?? string.Empty;
+            settings.ConsumptionCompensation = decimal.Round(
+                settings.ConsumptionCompensation,
+                2,
+                MidpointRounding.AwayFromZero);
+            if (settings.ConsumptionCompensation > MaxCompensationMagnitude)
+            {
+                settings.ConsumptionCompensation = MaxCompensationMagnitude;
+            }
+            else if (settings.ConsumptionCompensation < -MaxCompensationMagnitude)
+            {
+                settings.ConsumptionCompensation = -MaxCompensationMagnitude;
+            }
+
             return settings;
         }
 
@@ -104,7 +121,7 @@ namespace TokenMonitor
             }
             else
             {
-                SetStatus("尚未配置 API Key，请点击右上角设置。", StatusTone.Warning);
+                SetStatus(MissingKeyMessage, StatusTone.Warning);
                 Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(OpenSettings));
             }
         }
@@ -160,13 +177,12 @@ namespace TokenMonitor
             string key = _credentials.ResolveKey();
             if (string.IsNullOrWhiteSpace(key))
             {
-                SetStatus("尚未配置 API Key，请点击右上角设置。", StatusTone.Warning);
+                SetStatus(MissingKeyMessage, StatusTone.Warning);
                 return;
             }
 
             _isRefreshing = true;
             _refreshCancellation = new CancellationTokenSource();
-            RefreshButton.IsEnabled = false;
             SetStatus("正在查询余额…", StatusTone.Loading);
 
             try
@@ -179,7 +195,7 @@ namespace TokenMonitor
                 DailyUsageTracker.Apply(_usageState, snapshot, now);
                 _lastSnapshot = snapshot;
 
-                string status = "更新于 " + now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+                string status = now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
                 StatusTone tone = StatusTone.Ok;
                 try
                 {
@@ -219,7 +235,6 @@ namespace TokenMonitor
 
                 if (!_isClosed)
                 {
-                    RefreshButton.IsEnabled = true;
                     Render();
                 }
             }
@@ -299,8 +314,6 @@ namespace TokenMonitor
                 return;
             }
 
-            IntervalText.Text = "每 " + _settings.PollIntervalSeconds + " 秒刷新";
-
             bool isToday = string.Equals(
                 _usageState.Day,
                 DailyUsageTracker.GetDayKey(DateTimeOffset.Now),
@@ -312,25 +325,39 @@ namespace TokenMonitor
 
             if (isToday && currencyState != null && !string.IsNullOrEmpty(currency))
             {
-                CostText.Text = FormatMoney(currencyState.Spent, currency);
-                BalanceText.Text = "当前余额 " + FormatMoney(currencyState.LastBalance, currency);
-                BalanceText.ToolTip = BuildBalanceTooltip(currency, currencyState, balanceInfo);
-                UpdateTrayText(currency, currencyState);
+                string amountUnit = _settings.AmountUnit ?? string.Empty;
+                decimal compensation = _settings.ConsumptionCompensation;
+                decimal displayedSpent = currencyState.Spent + compensation;
+                string costText = FormatAmount(displayedSpent) + amountUnit;
+                CostText.Text = costText;
+                string costTooltip = "今日消耗：" + costText;
+                if (compensation != 0m)
+                {
+                    costTooltip += Environment.NewLine
+                        + "余额差分估算 " + FormatAmount(currencyState.Spent) + amountUnit
+                        + " + 消耗补偿 " + FormatAmount(compensation) + amountUnit;
+                }
+
+                CostText.ToolTip = costTooltip + Environment.NewLine + CostHint;
+                BalanceText.Text = "余额 " + FormatAmount(currencyState.LastBalance) + amountUnit;
+                BalanceText.ToolTip = BuildBalanceTooltip(currencyState, balanceInfo);
+                UpdateTrayText(currencyState);
             }
             else
             {
                 CostText.Text = "—";
+                CostText.ToolTip = CostHint;
                 if (isToday)
                 {
                     BalanceText.Text = _credentials.HasKey ? "尚未获取余额" : "尚未配置 API Key";
                 }
                 else
                 {
-                    BalanceText.Text = _credentials.HasKey ? "等待今日首次余额查询…" : "尚未配置 API Key";
+                    BalanceText.Text = _credentials.HasKey ? "等待今日余额…" : "尚未配置 API Key";
                 }
 
                 BalanceText.ToolTip = null;
-                UpdateTrayText(null, null);
+                UpdateTrayText(null);
             }
 
             RenderStatus();
@@ -367,19 +394,20 @@ namespace TokenMonitor
             }
         }
 
-        private string BuildBalanceTooltip(string currency, CurrencyUsageState state, BalanceInfo balanceInfo)
+        private string BuildBalanceTooltip(CurrencyUsageState state, BalanceInfo balanceInfo)
         {
             List<string> lines = new List<string>();
+            string amountUnit = _settings.AmountUnit ?? string.Empty;
             if (balanceInfo != null)
             {
-                lines.Add("充值余额：" + FormatMoney(balanceInfo.ToppedUpBalance, currency));
-                lines.Add("赠金余额：" + FormatMoney(balanceInfo.GrantedBalance, currency));
+                lines.Add("充值余额：" + FormatAmount(balanceInfo.ToppedUpBalance) + amountUnit);
+                lines.Add("赠金余额：" + FormatAmount(balanceInfo.GrantedBalance) + amountUnit);
             }
 
-            lines.Add("今日首次观察余额：" + FormatMoney(state.StartingBalance, currency));
+            lines.Add("今日首次观察余额：" + FormatAmount(state.StartingBalance) + amountUnit);
             if (state.IgnoredIncreases > 0m)
             {
-                lines.Add("今日检测到余额增加：" + FormatMoney(state.IgnoredIncreases, currency) + "（不计入消耗）");
+                lines.Add("今日检测到余额增加：" + FormatAmount(state.IgnoredIncreases) + amountUnit + "（不计入消耗）");
             }
 
             DateTimeOffset updatedAt;
@@ -390,44 +418,20 @@ namespace TokenMonitor
                     DateTimeStyles.RoundtripKind,
                     out updatedAt))
             {
-                lines.Add("余额更新时间：" + updatedAt.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture));
+                lines.Add("余额时间：" + updatedAt.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture));
             }
 
+            lines.Add("轮询间隔：每 " + _settings.PollIntervalSeconds + " 秒");
             lines.Add("今日消耗为各次轮询中余额下降的累计估算，并非官方账单。");
             return string.Join(Environment.NewLine, lines);
         }
 
-        private static string FormatMoney(decimal amount, string currency)
+        private static string FormatAmount(decimal amount)
         {
-            string code = (currency ?? string.Empty).ToUpperInvariant();
-            string symbol;
-            if (code == "CNY")
-            {
-                symbol = "¥";
-            }
-            else if (code == "USD")
-            {
-                symbol = "$";
-            }
-            else
-            {
-                symbol = code + " ";
-            }
-
-            return symbol + amount.ToString("N4", CultureInfo.InvariantCulture);
+            return amount.ToString("N2", CultureInfo.InvariantCulture);
         }
 
-        private void RefreshButton_Click(object sender, RoutedEventArgs e)
-        {
-            _ = RefreshAsync();
-        }
-
-        private void SettingsButton_Click(object sender, RoutedEventArgs e)
-        {
-            OpenSettings();
-        }
-
-        private void HideButton_Click(object sender, RoutedEventArgs e)
+        private void MinimizeButton_Click(object sender, RoutedEventArgs e)
         {
             SaveWindowPosition();
             Hide();
@@ -445,7 +449,11 @@ namespace TokenMonitor
                 ShowFromTray();
             }
 
-            SettingsWindow dialog = new SettingsWindow(_credentials, _settings.PollIntervalSeconds);
+            SettingsWindow dialog = new SettingsWindow(
+                _credentials,
+                _settings.PollIntervalSeconds,
+                _settings.AmountUnit,
+                _settings.ConsumptionCompensation);
             dialog.Owner = this;
             bool? saved = dialog.ShowDialog();
             if (saved != true || _isClosed)
@@ -456,6 +464,8 @@ namespace TokenMonitor
             _settings.PollIntervalSeconds = Math.Max(
                 MinIntervalSeconds,
                 Math.Min(MaxIntervalSeconds, dialog.SelectedIntervalSeconds));
+            _settings.AmountUnit = dialog.AmountUnit ?? string.Empty;
+            _settings.ConsumptionCompensation = dialog.ConsumptionCompensation;
 
             try
             {
@@ -499,7 +509,7 @@ namespace TokenMonitor
         {
             Rect workArea = SystemParameters.WorkArea;
             double width = double.IsNaN(ActualWidth) || ActualWidth <= 0 ? Width : ActualWidth;
-            double height = double.IsNaN(ActualHeight) || ActualHeight <= 0 ? 160 : ActualHeight;
+            double height = double.IsNaN(ActualHeight) || ActualHeight <= 0 ? 132 : ActualHeight;
             Left = workArea.Right - width - 8;
             Top = workArea.Top + 8;
         }
@@ -507,7 +517,7 @@ namespace TokenMonitor
         private bool IsPositionUsable(double left, double top)
         {
             double width = double.IsNaN(ActualWidth) || ActualWidth <= 0 ? Width : ActualWidth;
-            double height = double.IsNaN(ActualHeight) || ActualHeight <= 0 ? 160 : ActualHeight;
+            double height = double.IsNaN(ActualHeight) || ActualHeight <= 0 ? 132 : ActualHeight;
             const double minimumVisible = 48;
             return left + width > SystemParameters.VirtualScreenLeft + minimumVisible
                 && left < SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - minimumVisible
@@ -662,7 +672,7 @@ namespace TokenMonitor
             return (Drawing.Icon)Drawing.SystemIcons.Application.Clone();
         }
 
-        private void UpdateTrayText(string currency, CurrencyUsageState currencyState)
+        private void UpdateTrayText(CurrencyUsageState currencyState)
         {
             if (_trayIcon == null)
             {
@@ -670,14 +680,15 @@ namespace TokenMonitor
             }
 
             string text;
-            if (currencyState == null || string.IsNullOrEmpty(currency))
+            if (currencyState == null)
             {
                 text = "DeepSeek 今日消耗：暂无数据";
             }
             else
             {
-                text = "DeepSeek 今日消耗 " + FormatMoney(currencyState.Spent, currency)
-                    + " · 余额 " + FormatMoney(currencyState.LastBalance, currency);
+                decimal displayedSpent = currencyState.Spent + _settings.ConsumptionCompensation;
+                text = "DeepSeek 今日消耗 " + FormatAmount(displayedSpent)
+                    + " · 余额 " + FormatAmount(currencyState.LastBalance);
             }
 
             if (text.Length > 63)

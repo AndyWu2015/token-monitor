@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,13 +48,14 @@ draw.ellipse(
     fill=(190, 242, 100, 255),
 )
 
-font = ImageFont.truetype(r"C:\Windows\Fonts\segoeuib.ttf", 535)
-text = "¥"
-bbox = draw.textbbox((0, 0), text, font=font)
-text_width = bbox[2] - bbox[0]
-text_height = bbox[3] - bbox[1]
-position = ((SIZE - text_width) / 2 - bbox[0], (SIZE - text_height) / 2 - bbox[1] - 22)
-draw.text(position, text, font=font, fill=(248, 250, 252, 255))
+# Three ascending usage bars: a currency-neutral meter instead of a currency sign.
+bars = [
+    ((364, 580, 442, 700), (226, 232, 240, 255)),
+    ((473, 500, 551, 700), (226, 232, 240, 255)),
+    ((582, 410, 660, 700), (190, 242, 100, 255)),
+]
+for box, color in bars:
+    draw.rounded_rectangle(box, radius=30, fill=color)
 
 final = image.resize((256, 256), Image.Resampling.LANCZOS)
 final.save(

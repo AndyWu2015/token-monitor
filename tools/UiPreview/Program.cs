@@ -31,6 +31,24 @@ namespace UiPreview
                 return RunSmoke();
             }
 
+            string dataDirectory = Path.Combine(Path.GetTempPath(), "TokenMonitorPreviewData-" + Guid.NewGuid().ToString("N"));
+            Environment.SetEnvironmentVariable("TOKENMONITOR_DATA_DIR", dataDirectory, EnvironmentVariableTarget.Process);
+            try
+            {
+                return RunPreviewCore();
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("TOKENMONITOR_DATA_DIR", null, EnvironmentVariableTarget.Process);
+                if (Directory.Exists(dataDirectory))
+                {
+                    Directory.Delete(dataDirectory, true);
+                }
+            }
+        }
+
+        private static int RunPreviewCore()
+        {
             try
             {
                 Application application = new Application();
@@ -45,9 +63,9 @@ namespace UiPreview
                 };
                 state.Currencies["CNY"] = new CurrencyUsageState
                 {
-                    StartingBalance = 100.00m,
-                    LastBalance = 97.64m,
-                    Spent = 2.36m,
+                    StartingBalance = 272.25m,
+                    LastBalance = 271.81m,
+                    Spent = 0.44m,
                     IgnoredIncreases = 0m,
                     LastUpdatedUtc = DateTimeOffset.UtcNow.ToString("o")
                 };
@@ -60,9 +78,9 @@ namespace UiPreview
                         new BalanceInfo
                         {
                             Currency = "CNY",
-                            TotalBalance = 97.64m,
+                            TotalBalance = 271.81m,
                             GrantedBalance = 10.00m,
-                            ToppedUpBalance = 87.64m
+                            ToppedUpBalance = 261.81m
                         }
                     }
                 };
@@ -70,8 +88,11 @@ namespace UiPreview
                 SetField(window, "_usageState", state);
                 SetField(window, "_lastSnapshot", snapshot);
                 SetField(window, "_isInitialized", true);
+                UserSettings previewSettings = (UserSettings)GetField(window, "_settings");
+                previewSettings.AmountUnit = "元";
+                previewSettings.ConsumptionCompensation = 0.50m;
 
-                SetStatus(window, "更新于 14:32:10", "Ok");
+                SetStatus(window, "13:54:28", "Ok");
                 Render(window, Path.Combine(docsDirectory, "preview.png"));
 
                 SetStatus(window, "无法连接 DeepSeek 余额接口，请检查网络连接。", "Error");
@@ -80,7 +101,7 @@ namespace UiPreview
                 // 设置窗口预览（不弹窗；只渲染内容区）。
                 Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "TokenMonitorUiPreview"));
                 CredentialStore credentials = new CredentialStore(Path.Combine(Path.GetTempPath(), "TokenMonitorUiPreview", "none.dat"));
-                SettingsWindow settings = new SettingsWindow(credentials, 60);
+                SettingsWindow settings = new SettingsWindow(credentials, 60, "元", 0.50m);
                 FrameworkElement settingsRoot = (FrameworkElement)settings.Content;
                 settings.Content = null;
                 Border settingsHost = new Border
@@ -127,6 +148,24 @@ namespace UiPreview
         /// 使用无效的临时 Key 走一遍真实请求链路，预期进入错误状态而不是崩溃。
         /// </summary>
         private static int RunSmoke()
+        {
+            string dataDirectory = Path.Combine(Path.GetTempPath(), "TokenMonitorSmokeData-" + Guid.NewGuid().ToString("N"));
+            Environment.SetEnvironmentVariable("TOKENMONITOR_DATA_DIR", dataDirectory, EnvironmentVariableTarget.Process);
+            try
+            {
+                return RunSmokeCore();
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("TOKENMONITOR_DATA_DIR", null, EnvironmentVariableTarget.Process);
+                if (Directory.Exists(dataDirectory))
+                {
+                    Directory.Delete(dataDirectory, true);
+                }
+            }
+        }
+
+        private static int RunSmokeCore()
         {
             string originalKey = Environment.GetEnvironmentVariable("DEEPSEEK_API_KEY");
             Environment.SetEnvironmentVariable("DEEPSEEK_API_KEY", null, EnvironmentVariableTarget.Process);
@@ -281,7 +320,8 @@ namespace UiPreview
         private static void Render(MainWindow window, string path)
         {
             FrameworkElement root = (FrameworkElement)window.Content;
-            SavePng(RenderElement(root, 360), path);
+            root.Height = window.Height;
+            SavePng(RenderElement(root, window.Width), path);
         }
 
         private static RenderTargetBitmap RenderElement(FrameworkElement element, double width)

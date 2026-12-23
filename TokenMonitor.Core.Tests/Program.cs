@@ -33,6 +33,7 @@ namespace TokenMonitor.Core.Tests
                 Run("余额接口 401 显示明确错误", TestBalanceApiUnauthorized);
                 Run("余额接口异常 JSON 显示格式错误", TestBalanceApiMalformedJson);
                 Run("余额接口空列表显示缺少余额", TestBalanceApiEmptyList);
+                Run("TOKENMONITOR_DATA_DIR 可以把状态文件重定向到临时目录", TestDataDirectoryOverride);
 
                 Console.WriteLine();
                 Console.WriteLine("全部通过：" + _passed + " 项测试。");
@@ -329,6 +330,26 @@ namespace TokenMonitor.Core.Tests
                 BalanceApiException error = ExpectBalanceApiException(
                     () => client.GetBalanceAsync("sk-test").GetAwaiter().GetResult());
                 AssertTrue(error.Message.Contains("没有返回任何币种"), "提示空余额");
+            }
+        }
+
+        private static void TestDataDirectoryOverride()
+        {
+            const string variableName = "TOKENMONITOR_DATA_DIR";
+            string originalValue = Environment.GetEnvironmentVariable(variableName);
+            string temporaryDirectory = Path.Combine(Path.GetTempPath(), "TokenMonitorPathTests-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Environment.SetEnvironmentVariable(variableName, temporaryDirectory, EnvironmentVariableTarget.Process);
+                string expected = Path.GetFullPath(temporaryDirectory);
+                AssertEqual(expected, AppPaths.DataDirectory, "数据目录重定向");
+                AssertEqual(Path.Combine(expected, "settings.json"), AppPaths.SettingsFile, "设置文件位置");
+                AssertEqual(Path.Combine(expected, "today-usage.json"), AppPaths.StateFile, "状态文件位置");
+                AssertEqual(Path.Combine(expected, "api-key.dat"), AppPaths.CredentialFile, "凭据文件位置");
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(variableName, originalValue, EnvironmentVariableTarget.Process);
             }
         }
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Windows;
 using TokenMonitor.Services;
 
@@ -9,12 +10,20 @@ namespace TokenMonitor
     {
         private readonly CredentialStore _credentials;
 
-        public SettingsWindow(CredentialStore credentials, int currentIntervalSeconds)
+        public SettingsWindow(
+            CredentialStore credentials,
+            int currentIntervalSeconds,
+            string currentAmountUnit,
+            decimal currentConsumptionCompensation)
         {
             _credentials = credentials ?? throw new ArgumentNullException("credentials");
             InitializeComponent();
 
             SelectedIntervalSeconds = currentIntervalSeconds > 0 ? currentIntervalSeconds : 60;
+            AmountUnit = currentAmountUnit ?? string.Empty;
+            AmountUnitBox.Text = AmountUnit;
+            ConsumptionCompensation = currentConsumptionCompensation;
+            ConsumptionCompensationBox.Text = ConsumptionCompensation.ToString("0.00", CultureInfo.InvariantCulture);
 
             List<IntervalOption> options = new List<IntervalOption>
             {
@@ -70,6 +79,8 @@ namespace TokenMonitor
         }
 
         public int SelectedIntervalSeconds { get; private set; }
+        public string AmountUnit { get; private set; }
+        public decimal ConsumptionCompensation { get; private set; }
 
         private void SaveButton_Click(object sender, RoutedEventArgs e)
         {
@@ -86,6 +97,26 @@ namespace TokenMonitor
                 MessageBox.Show(this, "请输入 API Key。", "设置", MessageBoxButton.OK, MessageBoxImage.Information);
                 ApiKeyBox.Focus();
                 return;
+            }
+
+            string compensationText = (ConsumptionCompensationBox.Text ?? string.Empty).Trim();
+            decimal compensation = 0m;
+            if (compensationText.Length > 0)
+            {
+                if (!decimal.TryParse(compensationText, NumberStyles.Number, CultureInfo.InvariantCulture, out compensation)
+                    || decimal.Round(compensation, 2) != compensation
+                    || Math.Abs(compensation) > 1000000000m)
+                {
+                    MessageBox.Show(
+                        this,
+                        "消耗补偿请输入有效的金额，最多两位小数，且绝对值不超过 10 亿。\n例如：0.50 或 -0.50。",
+                        "设置",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                    ConsumptionCompensationBox.Focus();
+                    ConsumptionCompensationBox.SelectAll();
+                    return;
+                }
             }
 
             if (!string.IsNullOrEmpty(enteredKey))
@@ -108,6 +139,8 @@ namespace TokenMonitor
             }
 
             SelectedIntervalSeconds = option.Seconds;
+            AmountUnit = AmountUnitBox.Text ?? string.Empty;
+            ConsumptionCompensation = compensation;
             DialogResult = true;
         }
 
